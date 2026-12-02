@@ -90,7 +90,7 @@ async function show(view) {
   try {
     if (view === "portal") {
       const ownOrders = await api("/portal/orders");
-      $("#app").innerHTML = `<h2>Meus veículos</h2><p class="integration-note">O acompanhamento mostra apenas as ordens vinculadas à sua conta. Consulte os orçamentos e as evidências disponibilizadas pela oficina.</p>${ownOrders.map((o) => `<div class="integration-card"><h2>${escapeHtml(o.number)} · ${escapeHtml(o.plate)}</h2><p>${escapeHtml(o.vehicle)}</p><p>${escapeHtml(o.problem)}</p><p>Etapa: ${escapeHtml(labels[o.stage] || o.stage)} · Progresso: ${Number(o.progress)}%</p><button class="btn" data-action="portal-budgets" data-id="${escapeHtml(o.id)}">Ver orçamento</button> <button class="btn" data-action="portal-photos" data-id="${escapeHtml(o.id)}">Ver fotos</button></div>`).join("") || "<p>Nenhuma ordem vinculada à sua conta. Se precisar, procure a oficina.</p>"}`;
+      $("#app").innerHTML = `<h2>Meus veículos</h2><p class="integration-note">O acompanhamento mostra apenas as ordens vinculadas à sua conta. Consulte os orçamentos e as evidências disponibilizadas pela oficina.</p>${ownOrders.map((o) => `<div class="integration-card"><h2>${escapeHtml(o.number)} · ${escapeHtml(o.plate)}</h2><p>${escapeHtml(o.vehicle)}</p><p>${escapeHtml(o.problem)}</p><p>Etapa: ${escapeHtml(labels[o.stage] || o.stage)} · Progresso: ${Number(o.progress)}%</p><button class="btn" data-action="portal-budgets" data-id="${escapeHtml(o.id)}">Ver orçamento</button> <button class="btn" data-action="portal-photos" data-id="${escapeHtml(o.id)}">Ver fotos</button> <button class="btn" data-action="portal-history" data-id="${escapeHtml(o.id)}">Histórico</button></div>`).join("") || "<p>Nenhuma ordem vinculada à sua conta. Se precisar, procure a oficina.</p>"}`;
     } else if (view === "dashboard") {
       const [data, allOrders, inventory] = await Promise.all([api("/dashboard"), api("/orders"), api("/stock")]);
       const active = allOrders.filter((o) => !o.closedAt);
@@ -180,6 +180,7 @@ function orderDetail(id) {
     <button class="btn" data-action="planned" data-id="${id}">Peças e serviços previstos</button>
     <button class="btn" data-action="budgets" data-id="${id}">Orçamentos</button>
     <button class="btn" data-action="photos" data-id="${id}">Fotos</button>
+    <button class="btn" data-action="history" data-id="${id}">Histórico</button>
     ${o.stage === "EXECUCAO" && !o.closedAt ? `<button class="btn" data-action="block-parts" data-id="${id}">Interromper por falta de peças</button>` : ""}
     ${o.stage === "AGUARDANDO_PECAS" && !o.closedAt && !o.interruptedStage && ["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn" data-action="retry-reservation" data-id="${id}">Reavaliar reservas</button>` : ""}
     ${o.stage === "AGUARDANDO_PECAS" && o.interruptedStage && ["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn" data-action="resume-parts" data-id="${id}">Confirmar regularização</button>` : ""}
@@ -298,6 +299,12 @@ $("#app").addEventListener("click", async (event) => {
       return form("Confirmar entrega", `<input type="hidden" name="id" value="${escapeHtml(id)}"><p>Informe o uso efetivo de cada peça; o restante da reserva será liberado.</p>${reserved.map((r) => `<label>${escapeHtml(r.name)} · reservado: ${escapeHtml(r.reserved)} ${escapeHtml(r.unit)}<input type="number" name="used.${escapeHtml(r.itemId)}" value="${escapeHtml(r.reserved)}" min="0" max="${escapeHtml(r.reserved)}" step="0.01" required></label>`).join("") || "<p>Esta ordem não possui peças reservadas.</p>"}`, "delivery");
     }
     if (action === "budgets") return await showBudgets(id, false);
+    if (action === "history" || action === "portal-history") {
+      const portal = action === "portal-history";
+      const history = await api((portal ? "/portal/orders/" : "/orders/") + id + "/history");
+      $("#app").innerHTML = officeViews.history(history);
+      return;
+    }
     if (action === "rework") return form("Enviar para retrabalho", `<input type="hidden" name="id" value="${escapeHtml(id)}"><label>Motivo<textarea name="reason" required maxlength="1000"></textarea></label>`, "rework");
     if (action === "block-parts") return form("Interromper por falta de peças", `<input type="hidden" name="id" value="${escapeHtml(id)}"><p>Descreva o problema. Uma etapa em andamento será pausada.</p><label>Motivo<textarea name="reason" required maxlength="1000"></textarea></label>`, "block-parts");
     if (action === "resume-parts") {
@@ -315,7 +322,7 @@ $("#app").addEventListener("click", async (event) => {
         const ownOrders = await api("/portal/orders");
         const order = ownOrders.find((o) => o.id === n.targetOrderId);
         if (!order) throw new Error("Ordem não disponível.");
-        $("#app").innerHTML = `<div class="integration-card"><h2>${escapeHtml(order.number)} · ${escapeHtml(order.plate)}</h2><p>${escapeHtml(order.vehicle)}</p><p>${escapeHtml(order.problem)}</p><p>Etapa: ${escapeHtml(labels[order.stage] || order.stage)} · Progresso: ${Number(order.progress)}%</p><button class="btn" data-action="portal-budgets" data-id="${escapeHtml(order.id)}">Ver orçamento</button> <button class="btn" data-action="portal-photos" data-id="${escapeHtml(order.id)}">Ver fotos</button> <button class="btn" data-action="back">Voltar</button></div>`;
+        $("#app").innerHTML = `<div class="integration-card"><h2>${escapeHtml(order.number)} · ${escapeHtml(order.plate)}</h2><p>${escapeHtml(order.vehicle)}</p><p>${escapeHtml(order.problem)}</p><p>Etapa: ${escapeHtml(labels[order.stage] || order.stage)} · Progresso: ${Number(order.progress)}%</p><button class="btn" data-action="portal-budgets" data-id="${escapeHtml(order.id)}">Ver orçamento</button> <button class="btn" data-action="portal-photos" data-id="${escapeHtml(order.id)}">Ver fotos</button> <button class="btn" data-action="portal-history" data-id="${escapeHtml(order.id)}">Histórico</button> <button class="btn" data-action="back">Voltar</button></div>`;
         return;
       }
       orders = await api("/orders"); return orderDetail(n.targetOrderId);

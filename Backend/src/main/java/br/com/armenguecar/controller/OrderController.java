@@ -41,13 +41,13 @@ public class OrderController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('GERENTE', 'MECANICO', 'ADMIN')")
-    public ServiceOrder create(@Valid @RequestBody CreateOrderRequest request) {
-        return orderService.create(request);
+    public ServiceOrder create(@Valid @RequestBody CreateOrderRequest request, org.springframework.security.core.Authentication auth) {
+        return orderService.create(request, ((br.com.armenguecar.entity.User) auth.getPrincipal()).getId());
     }
 
     @PatchMapping("/{id}/advance")
-    public ServiceOrder advance(@PathVariable UUID id) {
-        return orderService.advance(id);
+    public ServiceOrder advance(@PathVariable UUID id, org.springframework.security.core.Authentication auth) {
+        return orderService.advance(id, ((br.com.armenguecar.entity.User) auth.getPrincipal()).getId());
     }
 
     @PatchMapping("/{id}/retreat")
@@ -83,9 +83,10 @@ public class OrderController {
     @PatchMapping("/{id}/checklist")
     public ServiceOrder updateChecklist(
             @PathVariable UUID id,
-            @Valid @RequestBody ChecklistRequest request
+            @Valid @RequestBody ChecklistRequest request,
+            org.springframework.security.core.Authentication auth
     ) {
-        return orderService.updateChecklist(id, request);
+        return orderService.updateChecklist(id, request, ((br.com.armenguecar.entity.User) auth.getPrincipal()).getId());
     }
 
     @PostMapping("/{id}/deliver")

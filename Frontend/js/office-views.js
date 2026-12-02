@@ -83,5 +83,17 @@ const officeViews = (() => {
         '</td><td>' + money(o.value) + '</td><td>' + orderButton(o) + '</td></tr>').join(""));
   }
 
-  return { heading, kanban, ordersTable, auditTable, reports, badge };
+  function history(data) {
+    const events = data.events.map((event) => '<article class="integration-card"><strong>' +
+      escapeHtml(event.title) + '</strong><p class="muted">' + date(event.at) +
+      (event.actor ? ' · ' + escapeHtml(event.actor) : '') + '</p>' +
+      (event.detail ? '<p>' + escapeHtml(event.action === 'ETAPA_AVANCADA' ? (labels[event.detail] || event.detail) : event.detail) + '</p>' : '') + '</article>').join("");
+    return heading('Histórico da ' + data.number,
+      'Etapa atual: ' + (labels[data.stage] || data.stage) +
+      (data.closedReason ? ' · Encerrada' : '')) +
+      (events || '<p>Nenhum evento registrado.</p>') +
+      '<button class="btn" data-action="back">Voltar</button>';
+  }
+
+  return { heading, kanban, ordersTable, auditTable, reports, history, badge };
 })();

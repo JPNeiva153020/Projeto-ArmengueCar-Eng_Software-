@@ -61,7 +61,7 @@ public class OrderService {
     }
 
     @Transactional
-    public ServiceOrder create(CreateOrderRequest request) {
+    public ServiceOrder create(CreateOrderRequest request, UUID actorId) {
         var vehicle = vehicles.findByIdForUpdate(request.vehicleId())
                 .orElseThrow(() -> new EntityNotFoundException("Veículo não encontrado"));
         Client client = vehicle.getClient();
@@ -78,11 +78,13 @@ public class OrderService {
         order.setOwnerInitials(DEFAULT_OWNER);
         order.setProgress(INITIAL_PROGRESS);
 
-        return orderRepository.save(order);
+        ServiceOrder saved = orderRepository.saveAndFlush(order);
+        audit.log(actorId, "OS_CRIADA", saved.getId().toString(), saved.getNumber());
+        return saved;
     }
 
     @Transactional
-    public ServiceOrder advance(UUID id) {
+    public ServiceOrder advance(UUID id, UUID actorId) {
         ServiceOrder order = orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new EntityNotFoundException("OS não encontrada"));
         if (order.getClosedAt() != null) throw new IllegalStateException("OS já encerrada");
@@ -108,6 +110,7 @@ public class OrderService {
         }
         order.setProgress(progressFor(order.getStage()));
         outbox.enqueue(order.getClient().getUserId(),id,"Atualização da ordem","A ordem "+order.getNumber()+" avançou para "+order.getStage().name().replace('_',' ')+".","order");
+        audit.log(actorId, "ETAPA_AVANCADA", id.toString(), order.getStage().name());
         return orderRepository.save(order);
     }
 
@@ -143,7 +146,7 @@ public class OrderService {
     }
 
     @Transactional
-    public ServiceOrder updateChecklist(UUID id, ChecklistRequest request) {
+    public ServiceOrder updateChecklist(UUID id, ChecklistRequest request, UUID actorId) {
         if (request.checklist().size() != 5) {
             throw new IllegalArgumentException("Checklist deve conter exatamente 5 itens");
         }
@@ -164,6 +167,7 @@ public class OrderService {
             outbox.enqueue(order.getClient().getUserId(),id,"Veículo pronto para entrega","A ordem "+order.getNumber()+" concluiu o controle de qualidade.","order");
         }
 
+        audit.log(actorId, completed ? "CHECKLIST_APROVADO" : "CHECKLIST_ATUALIZADO", id.toString(), null);
         return orderRepository.save(order);
     }
 
