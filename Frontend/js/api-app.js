@@ -176,7 +176,7 @@ function orderDetail(id) {
     <p>${escapeHtml(o.client.name)} · ${escapeHtml(o.vehicle)}</p><p>${escapeHtml(o.problem)}</p>
     <p>${officeViews.badge(o)} · Orçamento: ${money(o.value)} · Aprovado: ${o.approved ? "Sim" : "Não"}</p>
     <div class="integration-actions">${!o.closedAt && ["RECEPCAO_CHECKIN","AGUARDANDO_INICIO","EXECUCAO"].includes(o.stage) ? `<button class="btn primary" data-action="order-patch" data-id="${id}" data-op="advance">Avançar etapa</button>` : ""}
-    <button class="btn" data-action="diagnosis" data-id="${id}">Diagnóstico</button>
+    <button class="btn" data-action="diagnosis" data-id="${id}">${o.stage === "DIAGNOSTICO" && !o.closedAt ? "Editar diagnóstico" : "Ver diagnóstico"}</button>
     <button class="btn" data-action="planned" data-id="${id}">Peças e serviços previstos</button>
     <button class="btn" data-action="budgets" data-id="${id}">Orçamentos</button>
     <button class="btn" data-action="photos" data-id="${id}">Fotos</button>
@@ -184,7 +184,7 @@ function orderDetail(id) {
     ${o.stage === "AGUARDANDO_PECAS" && !o.closedAt && !o.interruptedStage && ["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn" data-action="retry-reservation" data-id="${id}">Reavaliar reservas</button>` : ""}
     ${o.stage === "AGUARDANDO_PECAS" && o.interruptedStage && ["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn" data-action="resume-parts" data-id="${id}">Confirmar regularização</button>` : ""}
     ${o.stage === "EXECUCAO" ? `<button class="btn" data-action="execution" data-id="${id}">Etapas de execução</button>` : ""}
-    <button class="btn" data-action="checklist" data-id="${id}">Checklist</button>
+    ${["CONTROLE_QUALIDADE", "PRONTO_ENTREGA"].includes(o.stage) || o.closedAt ? `<button class="btn" data-action="checklist" data-id="${id}">${o.stage === "CONTROLE_QUALIDADE" && !o.closedAt ? "Preencher checklist" : "Ver checklist"}</button>` : ""}
     ${o.stage === "CONTROLE_QUALIDADE" && !o.closedAt ? `<button class="btn" data-action="rework" data-id="${id}">Enviar para retrabalho</button>` : ""}
     ${o.stage === "PRONTO_ENTREGA" && !o.closedAt && ["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn primary" data-action="delivery" data-id="${id}">Confirmar entrega</button>` : ""}</div>
     ${o.partsBlockReason ? `<p class="integration-note">Falta de peças: ${escapeHtml(o.partsBlockReason)}</p>` : ""}
@@ -199,7 +199,7 @@ async function showPhotos(id, portal) {
   const path = prefix + id + "/photos";
   const photos = await api(path);
   $("#app").innerHTML = `<h2>Fotos do reparo</h2><p>As fotos são associadas à etapa atual da ordem.</p>
-    ${portal ? "" : `<form class="integration-form" data-submit="photo-upload"><input type="hidden" name="id" value="${escapeHtml(id)}"><label>Imagem JPEG ou PNG, até 5 MB<input type="file" name="file" accept="image/jpeg,image/png" required></label><label><span><input type="checkbox" name="visibleToClient"> Autorizar visualização pelo cliente</span></label><button class="btn primary" type="submit">Enviar foto</button></form>`}
+    ${portal || orders.find((order) => order.id === id)?.closedAt ? "" : `<form class="integration-form" data-submit="photo-upload"><input type="hidden" name="id" value="${escapeHtml(id)}"><label>Imagem JPEG ou PNG, até 5 MB<input type="file" name="file" accept="image/jpeg,image/png" required></label><label><span><input type="checkbox" name="visibleToClient"> Autorizar visualização pelo cliente</span></label><button class="btn primary" type="submit">Enviar foto</button></form>`}
     <div class="integration-grid" id="photoGallery">${photos.map((photo) => `<article class="integration-card"><img data-photo="${escapeHtml(photo.id)}" alt="Foto da etapa ${escapeHtml(labels[photo.stage] || photo.stage)}" style="width:100%;max-height:220px;object-fit:contain"><p>${escapeHtml(labels[photo.stage] || photo.stage)}${portal ? "" : (photo.visibleToClient ? " · Visível ao cliente" : " · Uso interno")}</p></article>`).join("") || "<p>Nenhuma foto disponível.</p>"}</div><button class="btn" data-action="back">Voltar</button>`;
   for (const img of document.querySelectorAll("[data-photo]")) {
     try { const response = await fetch(API + path + "/" + img.dataset.photo, { headers: { Authorization: "Bearer " + token } });
@@ -229,7 +229,11 @@ async function showExecution(id) {
 async function showBudgets(orderId, portal) {
   const prefix = portal ? "/portal/orders/" : "/orders/";
   const all = await api(prefix + orderId + "/budgets");
-  $("#app").innerHTML = `<div class="integration-head"><h2>Orçamentos</h2>${portal ? "" : `<button class="btn primary" data-action="publish-budget" data-id="${escapeHtml(orderId)}">Publicar nova versão</button>`}</div>
+  const order = orders.find((item) => item.id === orderId);
+  const canPublish = !portal && order && !order.closedAt && (order.stage === "DIAGNOSTICO" ||
+    (order.stage === "AGUARDANDO_APROVACAO" && all[0]?.status === "ALTERACAO_SOLICITADA")) &&
+    ["GERENTE", "ADMIN"].includes(user.role);
+  $("#app").innerHTML = `<div class="integration-head"><h2>Orçamentos</h2>${canPublish ? `<button class="btn primary" data-action="publish-budget" data-id="${escapeHtml(orderId)}">Publicar nova versão</button>` : ""}</div>
     ${all.map((budget, index) => `<div class="integration-card"><h2>Versão ${budget.version} · ${escapeHtml(budget.status)}</h2>
       <p>Total: ${money(budget.total)}</p><ul>${budget.items.map((line) => `<li>${escapeHtml(line.description)} · ${escapeHtml(line.quantity)} × ${money(line.unitPrice)}</li>`).join("")}</ul>
       ${portal && index === 0 && budget.status === "PENDENTE" ? `<div class="integration-actions">
@@ -239,12 +243,17 @@ async function showBudgets(orderId, portal) {
     <button class="btn" data-action="back">Voltar</button>`;
 }
 async function plannedItems(orderId) {
-  const [items, inventory] = await Promise.all([api("/orders/" + orderId + "/planned-items"), api("/stock")]);
+  const [items, inventory, budgetsForOrder] = await Promise.all([
+    api("/orders/" + orderId + "/planned-items"), api("/stock"), api("/orders/" + orderId + "/budgets"),
+  ]);
   stock = inventory;
+  const order = orders.find((item) => item.id === orderId);
+  const editable = order && !order.closedAt && (order.stage === "DIAGNOSTICO" ||
+    (order.stage === "AGUARDANDO_APROVACAO" && budgetsForOrder[0]?.status === "ALTERACAO_SOLICITADA"));
   $("#app").innerHTML = `<h2>Peças e serviços previstos</h2><p class="integration-note">Registrar previsões não reserva nem movimenta o estoque. A reserva ocorre após a aprovação do orçamento pelo cliente.</p>
     <div class="integration-table table-wrap"><table class="data-table"><thead><tr><th>Tipo</th><th>Descrição</th><th>Quantidade</th><th>Valor unitário</th><th></th></tr></thead><tbody>
-    ${items.map((x) => `<tr><td>${escapeHtml(x.itemType)}</td><td>${escapeHtml(x.description)}</td><td>${escapeHtml(x.quantity)}</td><td>${money(x.unitPrice)}</td><td><button class="btn" data-action="remove-planned" data-id="${escapeHtml(orderId)}" data-item="${escapeHtml(x.id)}">Remover</button></td></tr>`).join("") || '<tr><td colspan="5">Nenhum item previsto.</td></tr>'}</tbody></table></div>
-    <div class="integration-actions"><button class="btn primary" data-action="add-planned" data-id="${escapeHtml(orderId)}">+ Adicionar item</button><button class="btn" data-action="order" data-id="${escapeHtml(orderId)}">Voltar à ordem</button></div>`;
+    ${items.map((x) => `<tr><td>${escapeHtml(x.itemType)}</td><td>${escapeHtml(x.description)}</td><td>${escapeHtml(x.quantity)}</td><td>${money(x.unitPrice)}</td><td>${editable ? `<button class="btn" data-action="remove-planned" data-id="${escapeHtml(orderId)}" data-item="${escapeHtml(x.id)}">Remover</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="5">Nenhum item previsto.</td></tr>'}</tbody></table></div>
+    <div class="integration-actions">${editable ? `<button class="btn primary" data-action="add-planned" data-id="${escapeHtml(orderId)}">+ Adicionar item</button>` : ""}<button class="btn" data-action="order" data-id="${escapeHtml(orderId)}">Voltar à ordem</button></div>`;
 }
 $("#app").addEventListener("click", async (event) => {
   const b = event.target.closest("[data-action]"); if (!b) return;
@@ -347,6 +356,11 @@ $("#app").addEventListener("click", async (event) => {
       <label>Valor unitário previsto<input name="unitPrice" type="number" min="0" step="0.01" required></label>`, "planned-item");
     if (action === "diagnosis") {
       const d = await api("/orders/" + id + "/diagnosis") || {};
+      const order = orders.find((item) => item.id === id);
+      if (order?.closedAt || order?.stage !== "DIAGNOSTICO") {
+        $("#app").innerHTML = `<h2>Diagnóstico</h2><div class="integration-card"><p><strong>Avarias:</strong> ${escapeHtml(d.damages || "Não registradas")}</p><p><strong>Sintomas:</strong> ${escapeHtml(d.symptoms || "Não registrados")}</p><p><strong>Observações:</strong> ${escapeHtml(d.observations || "Nenhuma")}</p><p>${d.completed ? "Concluído" : "Não concluído"}</p></div><button class="btn" data-action="order" data-id="${escapeHtml(id)}">Voltar à ordem</button>`;
+        return;
+      }
       return form("Diagnóstico", `<input type="hidden" name="id" value="${escapeHtml(id)}"><label>Avarias<textarea name="damages" maxlength="2000">${escapeHtml(d.damages || "")}</textarea></label><label>Sintomas<textarea name="symptoms" maxlength="2000">${escapeHtml(d.symptoms || "")}</textarea></label><label>Observações técnicas<textarea name="observations" maxlength="2000">${escapeHtml(d.observations || "")}</textarea></label><label><span><input name="completed" type="checkbox" style="width:auto" ${d.completed ? "checked" : ""}> Diagnóstico concluído</span></label>`, "diagnosis");
     }
     if (action === "order-patch") await api("/orders/" + id + "/" + b.dataset.op, request("PATCH"));
@@ -356,6 +370,10 @@ $("#app").addEventListener("click", async (event) => {
       const order = orders.find((item) => item.id === id);
       let checks = [];
       try { checks = JSON.parse(order.checklist); } catch { checks = []; }
+      if (order.closedAt || order.stage !== "CONTROLE_QUALIDADE") {
+        $("#app").innerHTML = `<h2>Checklist de qualidade</h2><div class="integration-card">${["Estrutura e alinhamento", "Funilaria", "Pintura", "Montagem", "Limpeza e entrega técnica"].map((item, i) => `<p>${checks[i] ? "✓" : "○"} ${item}</p>`).join("")}</div><button class="btn" data-action="order" data-id="${escapeHtml(id)}">Voltar à ordem</button>`;
+        return;
+      }
       return form("Checklist de qualidade", `<input type="hidden" name="id" value="${escapeHtml(id)}">${["Estrutura e alinhamento", "Funilaria", "Pintura", "Montagem", "Limpeza e entrega técnica"].map((x, i) => `<label><span><input style="width:auto" type="checkbox" name="check" ${checks[i] ? "checked" : ""}> ${x}</span></label>`).join("")}`, "checklist");
     }
     else if (action === "move-stock") return form("Movimentar estoque", '<label>Item<input name="itemName" required></label><label>Tipo<select name="type"><option value="ENTRADA">Entrada</option><option value="SAIDA">Saída</option></select></label><label>Quantidade<input name="quantity" type="number" min="0.01" step="0.01" required></label><label>Unidade<input name="unit" value="un" required></label><label>Motivo<input name="reason"></label>', "movement");
