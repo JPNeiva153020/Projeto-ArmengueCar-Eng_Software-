@@ -7,6 +7,7 @@ import br.com.armenguecar.entity.StockMovement;
 import br.com.armenguecar.entity.User;
 import br.com.armenguecar.service.StockService;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,6 +36,7 @@ public class StockController {
     }
 
     @PostMapping("/movements")
+    @PreAuthorize("hasAnyRole('GERENTE','ADMIN')")
     public StockMovement createMovement(
             @Valid @RequestBody MovementRequest request,
             Authentication authentication
@@ -44,6 +46,7 @@ public class StockController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('GERENTE','ADMIN')")
     public StockItem update(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateStockRequest request

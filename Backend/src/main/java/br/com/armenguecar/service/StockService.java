@@ -60,11 +60,10 @@ public class StockService {
         StockItem item = itemRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new EntityNotFoundException("Item não encontrado"));
 
-        if (request.quantity() < item.getReservedQuantity())
-            throw new IllegalArgumentException("Saldo não pode ser inferior às reservas existentes");
+        if (Double.compare(request.quantity(), item.getQuantity()) != 0)
+            throw new IllegalArgumentException("Altere o saldo por uma movimentação de estoque");
         item.setName(request.name().trim());
         item.setCode(request.code().trim().toUpperCase());
-        item.setQuantity(request.quantity());
         item.setReorderPoint(request.reorderPoint());
         item.setUnit(request.unit().trim());
 
