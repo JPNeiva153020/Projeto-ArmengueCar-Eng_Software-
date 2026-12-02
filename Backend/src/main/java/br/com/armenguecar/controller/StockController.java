@@ -49,8 +49,8 @@ public class StockController {
     @PreAuthorize("hasAnyRole('GERENTE','ADMIN')")
     public StockItem update(
             @PathVariable UUID id,
-            @Valid @RequestBody UpdateStockRequest request
+            @Valid @RequestBody UpdateStockRequest request, Authentication authentication
     ) {
-        return stockService.update(id, request);
+        return stockService.update(id, request, ((User) authentication.getPrincipal()).getId());
     }
 }

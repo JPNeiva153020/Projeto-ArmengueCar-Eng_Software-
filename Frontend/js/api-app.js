@@ -123,20 +123,31 @@ async function show(view) {
       $("#orderStage").addEventListener("change", render);
       render();
     } else if (view === "reports") {
-      orders = await api("/orders");
-      $("#app").innerHTML = officeViews.heading("Indicadores", "Consulte as entregas confirmadas e o valor das respectivas ordens.") +
+      const [orderList, initialReport] = await Promise.all([api("/orders"), api("/reports/deliveries")]);
+      orders = orderList;
+      $("#app").innerHTML = officeViews.heading("Indicadores", "Consulte entregas confirmadas e o valor orçado das respectivas ordens.") +
         '<div class="card"><div class="card-body"><div class="filters"><label>De <input id="reportFrom" class="field" type="date"></label>' +
         '<label>Até <input id="reportTo" class="field" type="date"></label></div><div id="reportRows"></div></div></div>';
-      const render = () => { $("#reportRows").innerHTML = officeViews.reports(orders, $("#reportFrom").value, $("#reportTo").value); };
+      $("#reportRows").innerHTML = officeViews.reports(initialReport);
+      const render = async () => {
+        $("#error").textContent = "";
+        const params = new URLSearchParams();
+        if ($("#reportFrom").value) params.set("from", $("#reportFrom").value);
+        if ($("#reportTo").value) params.set("to", $("#reportTo").value);
+        try { $("#reportRows").innerHTML = officeViews.reports(await api("/reports/deliveries?" + params)); }
+        catch (error) { showError(error); }
+      };
       $("#reportFrom").addEventListener("change", render);
       $("#reportTo").addEventListener("change", render);
-      render();
     } else if (view === "audit" && user.role === "ADMIN") {
-      const entries = (await api("/audit")).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const [auditEntries, orderList] = await Promise.all([api("/audit"), api("/orders")]);
+      orders = orderList;
+      const entries = auditEntries.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const orderNumbers = Object.fromEntries(orderList.map((order) => [order.id, order.number]));
       $("#app").innerHTML = officeViews.heading("Auditoria", "Consulte as ações registradas na oficina.") +
         '<div class="card"><div class="card-body"><div class="filters"><input id="auditSearch" class="field" type="search" aria-label="Pesquisar auditoria" placeholder="Buscar usuário, ação ou alvo">' +
         '<label>De <input id="auditFrom" class="field" type="date"></label><label>Até <input id="auditTo" class="field" type="date"></label></div><div id="auditRows"></div></div></div>';
-      const render = () => { $("#auditRows").innerHTML = officeViews.auditTable(entries, $("#auditSearch").value, $("#auditFrom").value, $("#auditTo").value); };
+      const render = () => { $("#auditRows").innerHTML = officeViews.auditTable(entries, $("#auditSearch").value, $("#auditFrom").value, $("#auditTo").value, orderNumbers); };
       $("#auditSearch").addEventListener("input", render);
       $("#auditFrom").addEventListener("change", render);
       $("#auditTo").addEventListener("change", render);

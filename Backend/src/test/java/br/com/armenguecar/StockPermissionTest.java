@@ -72,6 +72,10 @@ class StockPermissionTest {
                 .contentType(MediaType.APPLICATION_JSON).content(movement)).andExpect(status().isOk());
         assertEquals(before + 3, stock.findById(item.getId()).orElseThrow().getQuantity());
         assertEquals(movementCount + 1, movements.count());
+        mvc.perform(get("/api/audit").header("Authorization", login("paula@armenguecar.local")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.action == 'ESTOQUE_MOVIMENTADO')]").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.action == 'ESTOQUE_CADASTRO_ATUALIZADO')]").isNotEmpty());
     }
 
     @Test

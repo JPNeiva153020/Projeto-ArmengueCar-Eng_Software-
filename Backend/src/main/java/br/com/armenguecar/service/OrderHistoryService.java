@@ -87,6 +87,9 @@ public class OrderHistoryService {
             case "CHECKLIST_APROVADO" -> "Controle de qualidade aprovado";
             case "RETRABALHO" -> "Retorno para retrabalho";
             case "ENTREGA_CONFIRMADA" -> "Entrega confirmada";
+            case "ETAPA_INICIADA" -> "Etapa iniciada";
+            case "ETAPA_FINISH" -> "Etapa concluída";
+            case "ITEM_PREVISTO_CRIADO" -> "Item previsto criado";
             default -> action.replace('_', ' ').toLowerCase(java.util.Locale.forLanguageTag("pt-BR"));
         };
     }

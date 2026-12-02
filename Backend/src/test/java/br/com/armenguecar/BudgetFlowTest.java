@@ -124,6 +124,19 @@ class BudgetFlowTest {
                 .andExpect(status().isOk());
         org.junit.jupiter.api.Assertions.assertEquals(5.0,stock.findById(piece.getId()).orElseThrow().getQuantity());
         org.junit.jupiter.api.Assertions.assertEquals(0.0,stock.findById(piece.getId()).orElseThrow().getReservedQuantity());
+        mvc.perform(get("/api/reports/deliveries").header("Authorization",f.staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1))
+                .andExpect(jsonPath("$.totalBudget").value(350.0))
+                .andExpect(jsonPath("$.averageBudget").value(350.0))
+                .andExpect(jsonPath("$.orders[0].id").value(f.orderId));
+        mvc.perform(get("/api/reports/deliveries?from=2100-01-01").header("Authorization",f.staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(0));
+        mvc.perform(get("/api/reports/deliveries?from=2100-01-01&to=2000-01-01").header("Authorization",f.staff))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/reports/deliveries").header("Authorization",f.client))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/reports/deliveries").header("Authorization",login("marcos@armenguecar.local","1234")))
+                .andExpect(status().isForbidden());
     }
     @Test
     void changeRequestKeepsPreviousVersionAndRequiresNewDecision() throws Exception {

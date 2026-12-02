@@ -21,15 +21,17 @@ public class StockService {
     private final StockItemRepository itemRepository;
     private final StockMovementRepository movementRepository;
     private final UserRepository userRepository;
+    private final AuditService audit;
 
     public StockService(
             StockItemRepository itemRepository,
             StockMovementRepository movementRepository,
-            UserRepository userRepository
+            UserRepository userRepository, AuditService audit
     ) {
         this.itemRepository = itemRepository;
         this.movementRepository = movementRepository;
         this.userRepository = userRepository;
+        this.audit = audit;
     }
 
     @Transactional(readOnly = true)
@@ -52,11 +54,14 @@ public class StockService {
         movement.setReason(request.reason());
         movement.setCreatedBy(userRepository.findById(userId).orElse(null));
 
-        return movementRepository.save(movement);
+        StockMovement saved = movementRepository.save(movement);
+        audit.log(userId, "ESTOQUE_MOVIMENTADO", item.getId().toString(),
+                request.type() + " " + request.quantity() + " " + item.getUnit());
+        return saved;
     }
 
     @Transactional
-    public StockItem update(UUID id, UpdateStockRequest request) {
+    public StockItem update(UUID id, UpdateStockRequest request, UUID actorId) {
         StockItem item = itemRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new EntityNotFoundException("Item não encontrado"));
 
@@ -67,7 +72,9 @@ public class StockService {
         item.setReorderPoint(request.reorderPoint());
         item.setUnit(request.unit().trim());
 
-        return itemRepository.save(item);
+        StockItem saved = itemRepository.save(item);
+        audit.log(actorId, "ESTOQUE_CADASTRO_ATUALIZADO", id.toString(), saved.getCode());
+        return saved;
     }
 
     private StockItem findOrCreateItem(MovementRequest request) {

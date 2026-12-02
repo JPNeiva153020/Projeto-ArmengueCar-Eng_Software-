@@ -56,31 +56,43 @@ const officeViews = (() => {
         escapeHtml(o.problem) + '</td><td>' + badge(o) + '</td><td>' + money(o.value) +
         '</td><td>' + orderButton(o) + '</td></tr>').join(""));
   }
-  function auditTable(entries, query, from, to) {
+  function auditTable(entries, query, from, to, orderNumbers = {}) {
     const rows = entries.filter((entry) => {
       const localDate = new Date(entry.createdAt).toLocaleDateString("sv-SE");
       return (!from || localDate >= from) && (!to || localDate <= to) && searchKey([
-        entry.user?.name, entry.action, entry.target, entry.detail,
+        entry.user?.name, entry.action, entry.target, orderNumbers[entry.target], entry.detail,
       ].join(" ")).includes(searchKey(query.trim()));
     });
+    const actionLabels = {
+      OS_CRIADA: "OS criada", ETAPA_AVANCADA: "Etapa avançada",
+      ETAPA_FINISH: "Etapa concluída", DIAGNOSTICO_CONCLUIDO: "Diagnóstico concluído",
+      ORCAMENTO_PUBLICADO: "Orçamento publicado", ORCAMENTO_APROVADO: "Orçamento aprovado",
+      ORCAMENTO_RECUSADO: "Orçamento recusado",
+      ETAPA_INICIADA: "Etapa iniciada", ITEM_PREVISTO_CRIADO: "Item previsto criado",
+    };
+    const actionLabel = (action) => actionLabels[action] || action.replaceAll("_", " ").toLocaleLowerCase("pt-BR")
+      .replace(/^./, (first) => first.toLocaleUpperCase("pt-BR"));
     return table(["Data", "Usuário", "Ação", "Alvo", "Detalhe"],
       rows.map((entry) => '<tr><td>' + date(entry.createdAt) + '</td><td>' +
-        escapeHtml(entry.user?.name || "Sistema") + '</td><td>' + escapeHtml(entry.action) + '</td><td>' +
-        escapeHtml(entry.target) + '</td><td>' + escapeHtml(entry.detail) + '</td></tr>').join(""));
+        escapeHtml(entry.user?.name || "Sistema") + '</td><td><span title="' +
+        escapeHtml(entry.action) + '">' + escapeHtml(actionLabel(entry.action)) +
+        '</span></td><td>' + (orderNumbers[entry.target]
+          ? '<button class="btn sm" data-action="order" data-id="' + escapeHtml(entry.target) +
+            '">' + escapeHtml(orderNumbers[entry.target]) + '</button>'
+          : escapeHtml(entry.target)) + '</td><td>' + escapeHtml(entry.detail) +
+        '</td></tr>').join(""));
   }
-  function reports(orders, from, to) {
-    const closed = orders.filter((o) => {
-      if (o.closedReason !== "ENTREGA" || !o.closedAt) return false;
-      const localDate = new Date(o.closedAt).toLocaleDateString("sv-SE");
-      return (!from || localDate >= from) && (!to || localDate <= to);
-    });
-    const total = closed.reduce((sum, o) => sum + Number(o.value || 0), 0);
+  function reports(data) {
     return '<div class="kpis"><div class="card kpi"><div class="kpi-top">Entregas confirmadas</div><strong>' +
-      closed.length + '</strong></div><div class="card kpi"><div class="kpi-top">Valor das OS entregues</div><strong>' +
-      money(total) + '</strong></div></div>' +
-      table(["OS", "Veículo", "Entrega", "Valor", "Ações"], closed.map((o) => '<tr><td>' +
-        escapeHtml(o.number) + '</td><td>' + escapeHtml(o.vehicle) + '</td><td>' + date(o.closedAt) +
-        '</td><td>' + money(o.value) + '</td><td>' + orderButton(o) + '</td></tr>').join(""));
+      data.count + '</strong></div><div class="card kpi"><div class="kpi-top">Valor orçado das OS entregues</div><strong>' +
+      money(data.totalBudget) + '</strong></div><div class="card kpi"><div class="kpi-top">Valor médio por OS</div><strong>' +
+      money(data.averageBudget) + '</strong></div></div>' +
+      table(["OS", "Cliente / veículo", "Entrega", "Valor orçado", "Ações"], data.orders.map((order) =>
+        '<tr><td>' + escapeHtml(order.number) + '</td><td>' + escapeHtml(order.client) +
+        '<div class="muted">' + escapeHtml(order.vehicle) + ' · ' + escapeHtml(order.plate) +
+        '</div></td><td>' + date(order.deliveredAt) + '</td><td>' + money(order.budgetValue) +
+        '</td><td><button class="btn sm" data-action="order" data-id="' + escapeHtml(order.id) +
+        '">Abrir ordem</button></td></tr>').join(""));
   }
 
   function history(data) {
