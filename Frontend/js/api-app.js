@@ -52,7 +52,8 @@ async function start() {
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.hidden = isClient
       ? !["portal", "notifications"].includes(button.dataset.view)
-      : button.dataset.view === "portal" || (button.dataset.view === "users" && user.role !== "ADMIN");
+      : button.dataset.view === "portal" || (["users", "audit"].includes(button.dataset.view) && user.role !== "ADMIN")
+        || (button.dataset.view === "reports" && !["GERENTE", "ADMIN"].includes(user.role));
   });
   currentView = isClient ? "portal" : "dashboard";
   $("#login").classList.add("hidden"); $("#shell").classList.remove("hidden");
@@ -82,7 +83,7 @@ async function show(view) {
   clearPhotoUrls();
   currentView = view; $("#error").textContent = "";
   const selected = document.querySelector(`[data-view="${view}"]`);
-  $("#pageTitle").textContent = selected ? selected.textContent.trim().replace(/^[▦▤▣♙▱◫◌]\s*/, "") : "ArmengueCar";
+  $("#pageTitle").textContent = selected ? selected.textContent.trim().replace(/^[▦▤▣♙▱◫◌◒⌁]\s*/, "") : "ArmengueCar";
   $("#sidebar").classList.remove("open"); $("#mobileMenu").setAttribute("aria-expanded", "false");
   document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === view ? "page" : "false"));
   $("#app").innerHTML = "<p>Carregando…</p>";
@@ -101,53 +102,67 @@ async function show(view) {
         <div class="card"><div class="card-head"><h2>Ordens que exigem atenção</h2></div><div class="card-body list">${active.filter((o) => ["AGUARDANDO_APROVACAO", "AGUARDANDO_PECAS", "CONTROLE_QUALIDADE"].includes(o.stage)).map((o) => `<div class="list-row"><div class="list-main"><div class="car-thumb">▱</div><div><strong>${escapeHtml(o.number)} · ${escapeHtml(o.plate)}</strong><span>${escapeHtml(o.vehicle)} · ${escapeHtml(labels[o.stage])}</span></div></div></div>`).join("") || "<p>Nenhuma ordem aguardando atenção.</p>"}</div></div>`;
     } else if (view === "kanban") {
       orders = await api("/orders");
-      const active = orders.filter((o) => !o.closedAt);
-      $("#app").innerHTML = `<h2>Kanban operacional</h2>
-        <label for="kanbanFilter">Pesquisar por ordem, veículo, placa ou responsável</label>
-        <input id="kanbanFilter" class="kanban-filter" type="search" placeholder="Pesquisar no quadro">
-        <div class="kanban-board">${Object.entries(labels).map(([stage, label]) => {
-          const column = active.filter((o) => o.stage === stage);
-          return `<section class="kanban-column"><h3>${escapeHtml(label)} · ${column.length}</h3>
-            ${column.map((o) => `<article class="kanban-card-real" data-kanban-card>
-              <strong>${escapeHtml(o.number)}</strong><p>${escapeHtml(o.plate)} · ${escapeHtml(o.vehicle)}</p>
-              <p>${escapeHtml(o.client.name)} · Resp.: ${escapeHtml(o.ownerInitials)}</p>
-              <button class="btn" data-action="order" data-id="${escapeHtml(o.id)}">Abrir ordem</button>
-            </article>`).join("") || '<p class="muted">Nenhuma ordem</p>'}</section>`;
-        }).join("")}</div>`;
-      $("#kanbanFilter").addEventListener("input", (event) => {
-        const query = event.target.value.trim().toLocaleLowerCase("pt-BR");
-        document.querySelectorAll("[data-kanban-card]").forEach((card) => {
-          card.hidden = !card.textContent.toLocaleLowerCase("pt-BR").includes(query);
-        });
-      });
+      $("#app").innerHTML = officeViews.heading("Kanban operacional", "Acompanhe as ordens em cada etapa.",
+        '<button class="btn primary" data-action="new-order">+ Nova OS</button>') +
+        '<div class="card"><div class="card-body"><div class="filters"><input id="kanbanFilter" class="field" type="search" aria-label="Pesquisar no Kanban" placeholder="Buscar OS, veículo ou responsável"></div><div class="kanban" id="kanbanColumns"></div></div></div>';
+      const render = () => { $("#kanbanColumns").innerHTML = officeViews.kanban(orders, $("#kanbanFilter").value); };
+      $("#kanbanFilter").addEventListener("input", render);
+      render();
     } else if (view === "orders") {
-      [orders, vehicles] = await Promise.all([api("/orders"), api("/vehicles")]);
-      $("#app").innerHTML = `<div class="integration-head"><h2>Ordens de serviço</h2><button class="btn primary" data-action="new-order">+ Nova ordem</button></div>
-        <div class="integration-table"><table><thead><tr><th>Ordem</th><th>Cliente / veículo</th><th>Etapa</th><th>Valor</th><th></th></tr></thead><tbody>
-        ${orders.map((o) => `<tr><td>${escapeHtml(o.number)}</td><td>${escapeHtml(o.client.name)}<br>${escapeHtml(o.vehicle)} · ${escapeHtml(o.plate)}</td><td>${escapeHtml(labels[o.stage] || o.stage)}</td><td>${money(o.value)}</td><td><button class="btn" data-action="order" data-id="${escapeHtml(o.id)}">Abrir</button></td></tr>`).join("") || '<tr><td colspan="5">Nenhuma ordem cadastrada.</td></tr>'}
-        </tbody></table></div>`;
+      orders = await api("/orders");
+      const options = Object.entries(labels).map(([stage, label]) =>
+        '<option value="' + stage + '">' + escapeHtml(label) + '</option>').join("");
+      $("#app").innerHTML = officeViews.heading("Ordens de serviço", "Consulte e acompanhe os atendimentos da oficina.",
+        '<button class="btn primary" data-action="new-order">+ Nova OS</button>') +
+        '<div class="card"><div class="card-body"><div class="filters">' +
+        '<input id="orderSearch" class="field" type="search" aria-label="Pesquisar ordens" placeholder="Buscar placa, OS ou cliente">' +
+        '<select id="orderStage" class="field" aria-label="Filtrar situação"><option value="">Todas as situações</option>' +
+        options + '<option value="ENCERRADA">Encerradas</option></select></div><div id="orderRows"></div></div></div>';
+      const render = () => { $("#orderRows").innerHTML = officeViews.ordersTable(orders, $("#orderSearch").value, $("#orderStage").value); };
+      $("#orderSearch").addEventListener("input", render);
+      $("#orderStage").addEventListener("change", render);
+      render();
+    } else if (view === "reports") {
+      orders = await api("/orders");
+      $("#app").innerHTML = officeViews.heading("Indicadores", "Consulte as entregas confirmadas e o valor das respectivas ordens.") +
+        '<div class="card"><div class="card-body"><div class="filters"><label>De <input id="reportFrom" class="field" type="date"></label>' +
+        '<label>Até <input id="reportTo" class="field" type="date"></label></div><div id="reportRows"></div></div></div>';
+      const render = () => { $("#reportRows").innerHTML = officeViews.reports(orders, $("#reportFrom").value, $("#reportTo").value); };
+      $("#reportFrom").addEventListener("change", render);
+      $("#reportTo").addEventListener("change", render);
+      render();
+    } else if (view === "audit" && user.role === "ADMIN") {
+      const entries = (await api("/audit")).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      $("#app").innerHTML = officeViews.heading("Auditoria", "Consulte as ações registradas na oficina.") +
+        '<div class="card"><div class="card-body"><div class="filters"><input id="auditSearch" class="field" type="search" aria-label="Pesquisar auditoria" placeholder="Buscar usuário, ação ou alvo">' +
+        '<label>De <input id="auditFrom" class="field" type="date"></label><label>Até <input id="auditTo" class="field" type="date"></label></div><div id="auditRows"></div></div></div>';
+      const render = () => { $("#auditRows").innerHTML = officeViews.auditTable(entries, $("#auditSearch").value, $("#auditFrom").value, $("#auditTo").value); };
+      $("#auditSearch").addEventListener("input", render);
+      $("#auditFrom").addEventListener("change", render);
+      $("#auditTo").addEventListener("change", render);
+      render();
     } else if (view === "clients") {
       clients = await api("/clients");
       if (user.role === "ADMIN") users = await api("/users");
       $("#app").innerHTML = `<div class="integration-head"><h2>Clientes</h2><button class="btn primary" data-action="new-client">+ Novo cliente</button></div>
-        <div class="integration-table"><table><thead><tr><th>Nome</th><th>Telefone</th><th>E-mail</th><th>Veículo / placa</th>${user.role === "ADMIN" ? "<th>Conta</th>" : ""}</tr></thead><tbody>
+        <div class="integration-table table-wrap"><table class="data-table"><thead><tr><th>Nome</th><th>Telefone</th><th>E-mail</th><th>Veículo / placa</th>${user.role === "ADMIN" ? "<th>Conta</th>" : ""}</tr></thead><tbody>
         ${clients.map((c) => `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.phone)}</td><td>${escapeHtml(c.email)}</td><td>${escapeHtml(c.vehicle)} · ${escapeHtml(c.plate)}</td>${user.role === "ADMIN" ? `<td>${c.userId ? "Vinculada" : "Sem vínculo"} <button class="btn" data-action="link-client" data-id="${escapeHtml(c.id)}">Alterar vínculo</button></td>` : ""}</tr>`).join("") || '<tr><td colspan="5">Nenhum cliente cadastrado.</td></tr>'}</tbody></table></div>`;
     } else if (view === "vehicles") {
       [vehicles, clients] = await Promise.all([api("/vehicles"), api("/clients")]);
       $("#app").innerHTML = `<div class="integration-head"><h2>Veículos</h2><button class="btn primary" data-action="new-vehicle">+ Novo veículo</button></div>
-        <div class="integration-table"><table><thead><tr><th>Placa</th><th>Modelo</th><th>Marca / ano</th><th>Cliente</th><th></th></tr></thead><tbody>
+        <div class="integration-table table-wrap"><table class="data-table"><thead><tr><th>Placa</th><th>Modelo</th><th>Marca / ano</th><th>Cliente</th><th></th></tr></thead><tbody>
         ${vehicles.map((v) => `<tr><td>${escapeHtml(v.plate)}</td><td>${escapeHtml(v.model)}</td><td>${escapeHtml(v.brand)} ${escapeHtml(v.modelYear)}</td><td>${escapeHtml(v.client.name)}</td><td><button class="btn" data-action="edit-vehicle" data-id="${escapeHtml(v.id)}">Editar</button></td></tr>`).join("") || '<tr><td colspan="5">Nenhum veículo cadastrado.</td></tr>'}</tbody></table></div>`;
     } else if (view === "stock") {
       stock = await api("/stock");
       $("#app").innerHTML = `<div class="integration-head"><h2>Estoque</h2><div class="integration-actions">${["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn" data-action="restock-list">Solicitações de reposição</button>` : ""}<button class="btn primary" data-action="move-stock">+ Movimentar</button></div></div>
-        <div class="integration-table"><table><thead><tr><th>Item</th><th>Código</th><th>Saldo físico</th><th>Reservado</th><th>Disponível</th><th>Reposição</th><th></th></tr></thead><tbody>
+        <div class="integration-table table-wrap"><table class="data-table"><thead><tr><th>Item</th><th>Código</th><th>Saldo físico</th><th>Reservado</th><th>Disponível</th><th>Reposição</th><th></th></tr></thead><tbody>
         ${stock.map((s) => `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.code)}</td><td>${s.quantity} ${escapeHtml(s.unit)}</td><td>${s.reservedQuantity}</td><td>${Math.max(0, s.quantity - s.reservedQuantity).toFixed(2)}</td><td>${s.reorderPoint}</td><td><button class="btn" data-action="edit-stock" data-id="${escapeHtml(s.id)}">Editar</button></td></tr>`).join("") || '<tr><td colspan="5">Nenhum item cadastrado.</td></tr>'}</tbody></table></div>`;
     } else if (view === "notifications") {
       notifications = await api("/notifications");
       $("#app").innerHTML = `<div class="integration-head"><h2>Notificações</h2><button class="btn" data-action="read-all">Marcar todas como lidas</button></div>${notifications.map((n) => `<div class="integration-card"><strong>${escapeHtml(n.title)}</strong><p>${escapeHtml(n.message)}</p><small>${n.read ? "Lida" : "Não lida"}</small> ${n.read ? "" : `<button class="btn" data-action="read" data-id="${escapeHtml(n.id)}">Marcar lida</button>`} ${n.targetOrderId ? `<button class="btn" data-action="open-notification" data-id="${escapeHtml(n.id)}">Abrir ordem</button>` : ""}</div>`).join("") || "<p>Nenhuma notificação.</p>"}`;
     } else if (view === "users" && user.role === "ADMIN") {
       users = await api("/users");
-      $("#app").innerHTML = `<div class="integration-head"><h2>Usuários</h2><button class="btn primary" data-action="new-user">+ Novo usuário</button></div><div class="integration-table"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>${users.map((u) => `<tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.email)}</td><td>${escapeHtml(u.role)}</td><td>${u.active ? "Ativo" : "Inativo"}</td><td><button class="btn" data-action="edit-user" data-id="${escapeHtml(u.id)}">Editar</button> <button class="btn" data-action="reset-password" data-id="${escapeHtml(u.id)}">Redefinir senha</button> <button class="btn" data-action="toggle-user" data-id="${escapeHtml(u.id)}" ${u.id === user.id ? "disabled" : ""}>${u.active ? "Desativar" : "Ativar"}</button></td></tr>`).join("")}</tbody></table></div>`;
+      $("#app").innerHTML = `<div class="integration-head"><h2>Usuários</h2><button class="btn primary" data-action="new-user">+ Novo usuário</button></div><div class="integration-table table-wrap"><table class="data-table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th></th></tr></thead><tbody>${users.map((u) => `<tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.email)}</td><td>${escapeHtml(u.role)}</td><td>${u.active ? "Ativo" : "Inativo"}</td><td><button class="btn" data-action="edit-user" data-id="${escapeHtml(u.id)}">Editar</button> <button class="btn" data-action="reset-password" data-id="${escapeHtml(u.id)}">Redefinir senha</button> <button class="btn" data-action="toggle-user" data-id="${escapeHtml(u.id)}" ${u.id === user.id ? "disabled" : ""}>${u.active ? "Desativar" : "Ativar"}</button></td></tr>`).join("")}</tbody></table></div>`;
     }
   } catch (error) { $("#app").innerHTML = ""; showError(error); }
 }
@@ -159,14 +174,14 @@ function orderDetail(id) {
   const o = orders.find((item) => item.id === id); if (!o) return;
   $("#app").innerHTML = `<div class="integration-card"><h2>${escapeHtml(o.number)} · ${escapeHtml(o.plate)}</h2>
     <p>${escapeHtml(o.client.name)} · ${escapeHtml(o.vehicle)}</p><p>${escapeHtml(o.problem)}</p>
-    <p>Etapa: ${escapeHtml(labels[o.stage] || o.stage)} · Orçamento: ${money(o.value)} · Aprovado: ${o.approved ? "Sim" : "Não"}</p>
-    <div class="integration-actions"><button class="btn primary" data-action="order-patch" data-id="${id}" data-op="advance">Avançar etapa</button>
+    <p>${officeViews.badge(o)} · Orçamento: ${money(o.value)} · Aprovado: ${o.approved ? "Sim" : "Não"}</p>
+    <div class="integration-actions">${!o.closedAt && ["RECEPCAO_CHECKIN","AGUARDANDO_INICIO","EXECUCAO"].includes(o.stage) ? `<button class="btn primary" data-action="order-patch" data-id="${id}" data-op="advance">Avançar etapa</button>` : ""}
     <button class="btn" data-action="diagnosis" data-id="${id}">Diagnóstico</button>
     <button class="btn" data-action="planned" data-id="${id}">Peças e serviços previstos</button>
     <button class="btn" data-action="budgets" data-id="${id}">Orçamentos</button>
     <button class="btn" data-action="photos" data-id="${id}">Fotos</button>
     ${o.stage === "EXECUCAO" && !o.closedAt ? `<button class="btn" data-action="block-parts" data-id="${id}">Interromper por falta de peças</button>` : ""}
-    ${o.stage === "AGUARDANDO_PECAS" && !o.interruptedStage ? `<button class="btn" data-action="retry-reservation" data-id="${id}">Reavaliar reservas</button>` : ""}
+    ${o.stage === "AGUARDANDO_PECAS" && !o.closedAt && !o.interruptedStage && ["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn" data-action="retry-reservation" data-id="${id}">Reavaliar reservas</button>` : ""}
     ${o.stage === "AGUARDANDO_PECAS" && o.interruptedStage && ["GERENTE","ADMIN"].includes(user.role) ? `<button class="btn" data-action="resume-parts" data-id="${id}">Confirmar regularização</button>` : ""}
     ${o.stage === "EXECUCAO" ? `<button class="btn" data-action="execution" data-id="${id}">Etapas de execução</button>` : ""}
     <button class="btn" data-action="checklist" data-id="${id}">Checklist</button>
@@ -227,7 +242,7 @@ async function plannedItems(orderId) {
   const [items, inventory] = await Promise.all([api("/orders/" + orderId + "/planned-items"), api("/stock")]);
   stock = inventory;
   $("#app").innerHTML = `<h2>Peças e serviços previstos</h2><p class="integration-note">Registrar previsões não reserva nem movimenta o estoque. A reserva ocorre após a aprovação do orçamento pelo cliente.</p>
-    <div class="integration-table"><table><thead><tr><th>Tipo</th><th>Descrição</th><th>Quantidade</th><th>Valor unitário</th><th></th></tr></thead><tbody>
+    <div class="integration-table table-wrap"><table class="data-table"><thead><tr><th>Tipo</th><th>Descrição</th><th>Quantidade</th><th>Valor unitário</th><th></th></tr></thead><tbody>
     ${items.map((x) => `<tr><td>${escapeHtml(x.itemType)}</td><td>${escapeHtml(x.description)}</td><td>${escapeHtml(x.quantity)}</td><td>${money(x.unitPrice)}</td><td><button class="btn" data-action="remove-planned" data-id="${escapeHtml(orderId)}" data-item="${escapeHtml(x.id)}">Remover</button></td></tr>`).join("") || '<tr><td colspan="5">Nenhum item previsto.</td></tr>'}</tbody></table></div>
     <div class="integration-actions"><button class="btn primary" data-action="add-planned" data-id="${escapeHtml(orderId)}">+ Adicionar item</button><button class="btn" data-action="order" data-id="${escapeHtml(orderId)}">Voltar à ordem</button></div>`;
 }
