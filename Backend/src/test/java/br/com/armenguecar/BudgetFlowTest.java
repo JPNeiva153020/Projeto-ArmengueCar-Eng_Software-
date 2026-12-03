@@ -137,6 +137,16 @@ class BudgetFlowTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/reports/deliveries").header("Authorization",login("marcos@armenguecar.local","1234")))
                 .andExpect(status().isForbidden());
+        mvc.perform(get("/api/reports/operations").header("Authorization",f.staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.completedSteps").value(1))
+                .andExpect(jsonPath("$.staff[0].completedSteps").value(1))
+                .andExpect(jsonPath("$.stages.length()").value(8));
+        mvc.perform(get("/api/reports/operations?from=2100-01-01").header("Authorization",f.staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.completedSteps").value(0));
+        mvc.perform(get("/api/reports/operations?from=2100-01-01&to=2000-01-01").header("Authorization",f.staff))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/reports/operations").header("Authorization",f.client))
+                .andExpect(status().isForbidden());
     }
     @Test
     void changeRequestKeepsPreviousVersionAndRequiresNewDecision() throws Exception {

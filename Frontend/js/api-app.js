@@ -76,7 +76,16 @@ $("#loginForm").addEventListener("submit", async (event) => {
   finally { button.disabled = false; }
 });
 $("#logoutBtn").addEventListener("click", logout);
-$("#mobileMenu").addEventListener("click", () => { const open = $("#sidebar").classList.toggle("open"); $("#mobileMenu").setAttribute("aria-expanded", String(open)); });
+function setMenuOpen(open) {
+  $("#sidebar").classList.toggle("open", open);
+  $("#mobileMenu").setAttribute("aria-expanded", String(open));
+  $("#mobileMenu").setAttribute("aria-label", open ? "Fechar menu" : "Abrir menu");
+  $("#sidebarBackdrop").hidden = !open;
+}
+$("#mobileMenu").addEventListener("click", () => setMenuOpen(!$("#sidebar").classList.contains("open")));
+$("#sidebarBackdrop").addEventListener("click", () => setMenuOpen(false));
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") setMenuOpen(false); });
+window.addEventListener("resize", () => { if (window.innerWidth > 760) setMenuOpen(false); });
 document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => show(button.dataset.view)));
 
 async function show(view) {
@@ -84,7 +93,7 @@ async function show(view) {
   currentView = view; $("#error").textContent = "";
   const selected = document.querySelector(`[data-view="${view}"]`);
   $("#pageTitle").textContent = selected ? selected.textContent.trim().replace(/^[▦▤▣♙▱◫◌◒⌁]\s*/, "") : "ArmengueCar";
-  $("#sidebar").classList.remove("open"); $("#mobileMenu").setAttribute("aria-expanded", "false");
+  setMenuOpen(false);
   document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === view ? "page" : "false"));
   $("#app").innerHTML = "<p>Carregando…</p>";
   try {
@@ -123,18 +132,25 @@ async function show(view) {
       $("#orderStage").addEventListener("change", render);
       render();
     } else if (view === "reports") {
-      const [orderList, initialReport] = await Promise.all([api("/orders"), api("/reports/deliveries")]);
+      const [orderList, initialReport, initialOperations] = await Promise.all([api("/orders"), api("/reports/deliveries"), api("/reports/operations")]);
       orders = orderList;
-      $("#app").innerHTML = officeViews.heading("Indicadores", "Consulte entregas confirmadas e o valor orçado das respectivas ordens.") +
+      $("#app").innerHTML = officeViews.heading("Indicadores", "Acompanhe gargalos atuais, tempo ativo da equipe e entregas confirmadas.") +
         '<div class="card"><div class="card-body"><div class="filters"><label>De <input id="reportFrom" class="field" type="date"></label>' +
-        '<label>Até <input id="reportTo" class="field" type="date"></label></div><div id="reportRows"></div></div></div>';
+        '<label>Até <input id="reportTo" class="field" type="date"></label></div><div id="reportOperations"></div><h2>Entregas confirmadas</h2><div id="reportRows"></div></div></div>';
+      $("#reportOperations").innerHTML = officeViews.operations(initialOperations);
       $("#reportRows").innerHTML = officeViews.reports(initialReport);
       const render = async () => {
         $("#error").textContent = "";
         const params = new URLSearchParams();
         if ($("#reportFrom").value) params.set("from", $("#reportFrom").value);
         if ($("#reportTo").value) params.set("to", $("#reportTo").value);
-        try { $("#reportRows").innerHTML = officeViews.reports(await api("/reports/deliveries?" + params)); }
+        try {
+          const [deliveries, operations] = await Promise.all([
+            api("/reports/deliveries?" + params), api("/reports/operations?" + params),
+          ]);
+          $("#reportOperations").innerHTML = officeViews.operations(operations);
+          $("#reportRows").innerHTML = officeViews.reports(deliveries);
+        }
         catch (error) { showError(error); }
       };
       $("#reportFrom").addEventListener("change", render);

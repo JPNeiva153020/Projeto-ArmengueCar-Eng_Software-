@@ -95,6 +95,31 @@ const officeViews = (() => {
         '">Abrir ordem</button></td></tr>').join(""));
   }
 
+  function operations(data) {
+    const duration = (millis) => {
+      const seconds = Math.floor(millis / 1000);
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      return (hours ? hours + ' h ' : '') + minutes + ' min ' + (seconds % 60) + ' s';
+    };
+    const stageRows = data.stages.filter((stage) => stage.count > 0).sort((a, b) => b.count - a.count)
+      .map((stage) => '<tr><td>' + escapeHtml(labels[stage.stage] || stage.stage) +
+        '</td><td>' + stage.count + '</td><td>' + stage.oldestOrderDays + ' dia(s)</td></tr>').join("");
+    const staffRows = data.staff.map((person) => '<tr><td>' + escapeHtml(person.name) +
+      '</td><td>' + person.completedSteps + '</td><td>' + duration(person.activeMillis) + '</td></tr>').join("");
+    return '<div class="kpis"><div class="card kpi"><div class="kpi-top">OS em andamento</div><strong>' +
+      data.activeOrders + '</strong></div><div class="card kpi"><div class="kpi-top">Aguardando decisão, início ou peças</div><strong>' +
+      data.waitingOrders + '</strong></div><div class="card kpi"><div class="kpi-top">Etapas concluídas no período</div><strong>' +
+      data.completedSteps + '</strong></div><div class="card kpi"><div class="kpi-top">Tempo ativo concluído no período</div><strong>' +
+      duration(data.staff.reduce((sum, person) => sum + person.activeMillis, 0)) + '</strong></div></div>' +
+      '<div class="report-panels"><section class="card"><div class="card-body"><h2>Gargalos atuais</h2>' +
+      '<p class="muted">OS abertas por etapa. A idade mostra quantos dias tem a OS mais antiga, desde a abertura.</p>' +
+      table(["Etapa", "OS", "OS mais antiga"], stageRows) + '</div></section>' +
+      '<section class="card"><div class="card-body"><h2>Atividade por profissional</h2>' +
+      '<p class="muted">Etapas concluídas no período, atribuídas a quem iniciou cada etapa. Pausas não contam como tempo ativo.</p>' +
+      table(["Profissional", "Etapas", "Tempo ativo"], staffRows) + '</div></section></div>';
+  }
+
   function history(data) {
     const events = data.events.map((event) => '<article class="integration-card"><strong>' +
       escapeHtml(event.title) + '</strong><p class="muted">' + date(event.at) +
@@ -107,5 +132,5 @@ const officeViews = (() => {
       '<button class="btn" data-action="back">Voltar</button>';
   }
 
-  return { heading, kanban, ordersTable, auditTable, reports, history, badge };
+  return { heading, kanban, ordersTable, auditTable, reports, operations, history, badge };
 })();
